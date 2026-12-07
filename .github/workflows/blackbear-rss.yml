@@ -1,0 +1,121 @@
+name: BlackBear RSS
+
+# Update the public BlackBear episode fields from the official RSS.
+# Schedule is UTC; 00:15, 06:15, 12:15, 18:15 UTC is 08:15, 14:15, 20:15, 02:15 Asia/Shanghai.
+# Rules, the RSS URL, and the official-page check: scripts/BLACKBEAR_RSS.md
+
+on:
+  schedule:
+    - cron: "15 0,6,12,18 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report only; do not commit
+        type: boolean
+        default: false
+  pull_request:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: blackbear-rss
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Decide whether this run commits
+        id: mode
+        run: |
+          set -euo pipefail
+          # Pull requests and any ref other than main never commit.
+          # workflow_dispatch reads dry_run from the event payload so this
+          # file does not reference the inputs context on schedule or pull_request.
+          dry=false
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ] && [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
+            dry=true
+          elif [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            dry=true
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            value=$(jq -r '.inputs.dry_run // "false"' "$GITHUB_EVENT_PATH")
+            if [ "$value" = "true" ]; then
+              dry=true
+            fi
+          fi
+          echo "dry=$dry" >> "$GITHUB_OUTPUT"
+
+      - name: Unit tests
+        run: python3 scripts/test_update_blackbear_episode.py
+
+      - name: Read RSS and update episode fields
+        env:
+          DRY_RUN: ${{ steps.mode.outputs.dry }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          else
+            args+=(--message-file "$RUNNER_TEMP/commitmsg.txt")
+          fi
+          python3 scripts/update_blackbear_episode.py "${args[@]}" | tee "$RUNNER_TEMP/sync.txt"
+
+      - name: Commit to main when an episode changed
+        id: commit
+        if: steps.mode.outputs.dry != 'true' && github.ref == 'refs/heads/main'
+        env:
+          PUSH_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN || github.token }}
+          HAS_PAT: ${{ secrets.PAGES_DEPLOY_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if grep -qx 'NO_CHANGE' "$RUNNER_TEMP/sync.txt"; then
+            git diff --exit-code
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "pat=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! grep -qx 'UPDATED' "$RUNNER_TEMP/sync.txt"; then
+            echo "unexpected sync status"
+            cat "$RUNNER_TEMP/sync.txt"
+            exit 1
+          fi
+          if [ -n "$(git ls-files --others --exclude-standard)" ]; then
+            git status --porcelain
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git diff --cached --stat
+          git commit -F "$RUNNER_TEMP/commitmsg.txt"
+          git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_PAT" = "true" ]; then
+            echo "pat=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pat=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prove a dry run did not edit the tree
+        if: steps.mode.outputs.dry == 'true'
+        run: |
+          set -euo pipefail
+          grep -Eqx 'NO_CHANGE|DRY_RUN' "$RUNNER_TEMP/sync.txt"
+          git diff --exit-code
+
+      - name: Publish GitHub Pages
+        if: steps.mode.outputs.dry != 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED: ${{ steps.commit.outputs.pushed }}
+          PAT_PUSH: ${{ steps.commit.outputs.pat }}
+        run: python3 scripts/request_pages_build.py
