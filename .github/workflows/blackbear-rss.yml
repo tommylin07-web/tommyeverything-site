@@ -27,6 +27,10 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Unit tests import the updater and would otherwise leave
+      # scripts/__pycache__/, which the commit step treats as a failed run.
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,8 +92,13 @@ jobs:
             cat "$RUNNER_TEMP/sync.txt"
             exit 1
           fi
-          if [ -n "$(git ls-files --others --exclude-standard)" ]; then
+          # Bytecode is not a content change. Ignore it even if a step
+          # wrote scripts/__pycache__/ before the gitignore took effect.
+          others=$(git ls-files --others --exclude-standard)
+          untracked=$(printf '%s\n' "$others" | grep -Ev '(^|/)__pycache__/|\.pyc$' || true)
+          if [ -n "$untracked" ]; then
             git status --porcelain
+            printf '%s\n' "$untracked"
             exit 1
           fi
           git config user.name "github-actions[bot]"

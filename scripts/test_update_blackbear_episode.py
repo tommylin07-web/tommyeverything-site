@@ -134,45 +134,49 @@ class UpdateBlackBearTests(unittest.TestCase):
         def load_archive():
             raise AssertionError("archive should not be fetched when the site already matches")
 
+        count = self.site().count
         result = self.run_sync(rss_xml([current_item(self.root)]), probe, load_archive)
         self.assertEqual(result.status, "NO_CHANGE")
-        self.assertIn("EP197", result.reason)
+        self.assertIn(f"EP{count}", result.reason)
         self.assertEqual(snapshot(self.root), before)
 
     def test_dry_run_plans_a_new_episode_without_writing(self) -> None:
         before = snapshot(self.root)
+        nxt = self.site().count + 1
         result = self.run_sync(
             rss_xml([new_item(), current_item(self.root)]),
             self.official_probe(),
             dry_run=True,
         )
         self.assertEqual(result.status, "DRY_RUN")
-        self.assertIn("EP198", result.reason)
-        self.assertIn("https://blackbearpodcast.com/ep/198/", result.body)
+        self.assertIn(f"-> EP{nxt}", result.reason)
+        self.assertIn(f"https://blackbearpodcast.com/ep/{nxt}/", result.body)
         self.assertEqual(snapshot(self.root), before)
 
     def test_official_200_bumps_public_fields_and_rerun_is_noop(self) -> None:
         before = snapshot(self.root)
+        base = self.site().count
+        nxt = base + 1
         result = self.run_sync(rss_xml([new_item(), current_item(self.root)]), self.official_probe())
         self.assertEqual(result.status, "UPDATED")
         after = snapshot(self.root)
-        self.assertEqual(self.site().count, 198)
+        self.assertEqual(self.site().count, nxt)
         self.assertEqual(self.site().latest_title, NEW_TITLE)
-        self.assertEqual(self.site().latest_href, "https://blackbearpodcast.com/ep/198/")
+        self.assertEqual(self.site().latest_href, f"https://blackbearpodcast.com/ep/{nxt}/")
         self.assertEqual(self.site().latest_date, date(2026, 12, 20))
         self.assert_protected(before, after)
         self.assert_unrelated_pages_only_change_dates(before, after)
-        self.assertIn("播客本体 · 198 期 · 双周更", after["index.html"])
-        self.assertIn("The podcast · 198 eps · biweekly", after["en/index.html"])
-        self.assertIn("八年下来积累了 198 期", after["p/blackbear/index.html"])
-        self.assertIn("Eight years and 198 episodes later", after["en/p/blackbear/index.html"])
-        self.assertIn("官网（198 期全集）", after["p/blackbear/index.html"])
-        self.assertIn("Website (all 198 episodes)", after["en/p/blackbear/index.html"])
+        self.assertIn(f"播客本体 · {nxt} 期 · 双周更", after["index.html"])
+        self.assertIn(f"The podcast · {nxt} eps · biweekly", after["en/index.html"])
+        self.assertIn(f"八年下来积累了 {nxt} 期", after["p/blackbear/index.html"])
+        self.assertIn(f"Eight years and {nxt} episodes later", after["en/p/blackbear/index.html"])
+        self.assertIn(f"官网（{nxt} 期全集）", after["p/blackbear/index.html"])
+        self.assertIn(f"Website (all {nxt} episodes)", after["en/p/blackbear/index.html"])
         self.assertIn("这家公司的起点。最新一期已在官网上线。", after["index.html"])
-        self.assertNotIn("第 197 期。</b>最新一期", after["p/blackbear/index.html"])
-        self.assertIn(f"第 198 期。</b>最新一期《{NEW_TITLE}》", after["p/blackbear/index.html"])
-        self.assertIn("Episode 197.</b> On the official site:", after["en/p/blackbear/index.html"])
-        self.assertIn(f"Episode 198.</b> On the official site: 「{NEW_TITLE}」", after["en/p/blackbear/index.html"])
+        self.assertNotIn(f"第 {base} 期。</b>最新一期", after["p/blackbear/index.html"])
+        self.assertIn(f"第 {nxt} 期。</b>最新一期《{NEW_TITLE}》", after["p/blackbear/index.html"])
+        self.assertIn(f"Episode {base}.</b> On the official site:", after["en/p/blackbear/index.html"])
+        self.assertIn(f"Episode {nxt}.</b> On the official site: 「{NEW_TITLE}」", after["en/p/blackbear/index.html"])
         self.assertEqual(after["index.html"].count('<a class="row"'), before["index.html"].count('<a class="row"') + 1)
         self.assertTrue(after["CHANGELOG.md"].startswith("2026-12-21 |"))
         self.assertIn("全文转写仍写前 195 期", after["CHANGELOG.md"].splitlines()[0])
@@ -183,19 +187,23 @@ class UpdateBlackBearTests(unittest.TestCase):
         self.assertIn("最近更新 2026-12-21", after["p/fairloo/index.html"])
         self.assertIn("Last updated 2026-12-21", after["en/p/newamoyer/index.html"])
         self.assertIn("T196 22", after["index.html"])
-        self.assertNotIn("T198", after["index.html"])
+        self.assertNotIn(f"T{nxt}", after["index.html"])
 
         again = self.run_sync(rss_xml([new_item(), current_item(self.root)]), self.official_probe())
         self.assertEqual(again.status, "NO_CHANGE")
         self.assertEqual(snapshot(self.root), after)
 
     def test_missing_official_page_uses_rss_link_and_can_upgrade_later(self) -> None:
+        base = self.site().count
+        nxt = base + 1
+        official = f"https://blackbearpodcast.com/ep/{nxt}/"
+        rows_before = (self.root / "index.html").read_text(encoding="utf-8").count('<a class="row"')
         state = {"official": False}
 
         def probe(url: str):
-            if url == "https://blackbearpodcast.com/ep/198/":
+            if url == official:
                 if state["official"]:
-                    return 200, official_body(NEW_TITLE, 198), url
+                    return 200, official_body(NEW_TITLE, nxt), url
                 return 404, "missing", url
             if url == NEW_LINK:
                 return 200, "player", url
@@ -207,15 +215,15 @@ class UpdateBlackBearTests(unittest.TestCase):
         blackbear = (self.root / "p/blackbear/index.html").read_text(encoding="utf-8")
         english = (self.root / "en/p/blackbear/index.html").read_text(encoding="utf-8")
         self.assertIn(NEW_LINK, page)
-        self.assertNotIn("https://blackbearpodcast.com/ep/198/", page)
-        self.assertNotIn("https://blackbearpodcast.com/ep/198/", blackbear)
-        self.assertNotIn("https://blackbearpodcast.com/ep/198/", english)
-        self.assertIn("官网（前 197 期全集）", blackbear)
-        self.assertIn("喜马拉雅 · 第 198 期", blackbear)
-        self.assertIn("Website (first 197 episodes)", english)
+        self.assertNotIn(official, page)
+        self.assertNotIn(official, blackbear)
+        self.assertNotIn(official, english)
+        self.assertIn(f"官网（前 {base} 期全集）", blackbear)
+        self.assertIn(f"喜马拉雅 · 第 {nxt} 期", blackbear)
+        self.assertIn(f"Website (first {base} episodes)", english)
         self.assertIn("官网尚未出单集页", blackbear)
         self.assertIn("前 195 期全文转写", page)
-        self.assertEqual(page.count('<a class="row"'), 5)
+        self.assertEqual(page.count('<a class="row"'), rows_before + 1)
         rows_before_upgrade = page.count('<a class="row"')
 
         state["official"] = True
@@ -225,12 +233,12 @@ class UpdateBlackBearTests(unittest.TestCase):
             today=date(2026, 12, 22),
         )
         self.assertEqual(upgraded.status, "UPDATED")
-        self.assertEqual(self.site().count, 198)
-        self.assertEqual(self.site().latest_href, "https://blackbearpodcast.com/ep/198/")
+        self.assertEqual(self.site().count, nxt)
+        self.assertEqual(self.site().latest_href, official)
         upgraded_page = (self.root / "index.html").read_text(encoding="utf-8")
         self.assertEqual(upgraded_page.count('<a class="row"'), rows_before_upgrade)
         self.assertNotIn(NEW_LINK, upgraded_page)
-        self.assertIn("官网（198 期全集）", (self.root / "p/blackbear/index.html").read_text(encoding="utf-8"))
+        self.assertIn(f"官网（{nxt} 期全集）", (self.root / "p/blackbear/index.html").read_text(encoding="utf-8"))
         self.assertIn("最近更新 2026-12-22", upgraded_page)
         self.assertIn("HTTP 200", (self.root / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[0])
 
@@ -246,32 +254,37 @@ class UpdateBlackBearTests(unittest.TestCase):
         self.assertEqual(snapshot(self.root), before)
 
     def test_official_200_without_the_episode_title_is_not_linked(self) -> None:
+        nxt = self.site().count + 1
+        official = f"https://blackbearpodcast.com/ep/{nxt}/"
+
         def probe(url: str):
-            if url == "https://blackbearpodcast.com/ep/198/":
-                return 200, "<title>节目归档 | 黑熊电台 EP198</title>", url
+            if url == official:
+                return 200, f"<title>节目归档 | 黑熊电台 EP{nxt}</title>", url
             if url == NEW_LINK:
                 return 200, "player", url
             return 404, "no", url
 
         self.run_sync(rss_xml([new_item()]), probe)
         page = (self.root / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn("https://blackbearpodcast.com/ep/198/", page)
+        self.assertNotIn(official, page)
         self.assertIn(NEW_LINK, page)
 
     def test_archive_number_is_used_and_a_gap_is_refused(self) -> None:
+        nxt = self.site().count + 1
         archive = sync.parse_archive(
-            f'<p>共 198 期</p><a href="/ep/198/" data-title="{html.escape(NEW_TITLE)}">'
+            f'<p>共 {nxt} 期</p><a href="/ep/{nxt}/" data-title="{html.escape(NEW_TITLE)}">'
         )
         result = self.run_sync(rss_xml([new_item()]), self.official_probe(), archive)
         self.assertEqual(result.status, "UPDATED")
-        self.assertEqual(self.site().count, 198)
+        self.assertEqual(self.site().count, nxt)
 
         root = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(root, ignore_errors=True))
         copy_site(root)
         before = sync.load_tree(root)
+        gap_n = sync.read_site(sync.load_tree(root)).count + 3
         gapped = sync.parse_archive(
-            f'<p>共 200 期</p><a href="/ep/200/" data-title="{html.escape(NEW_TITLE)}">'
+            f'<p>共 {gap_n} 期</p><a href="/ep/{gap_n}/" data-title="{html.escape(NEW_TITLE)}">'
         )
 
         def run_gap():
@@ -279,7 +292,7 @@ class UpdateBlackBearTests(unittest.TestCase):
                 root,
                 rss_xml([new_item()]),
                 self.today,
-                self.official_probe(200),
+                self.official_probe(gap_n),
                 lambda: gapped,
                 False,
             )
@@ -294,8 +307,9 @@ class UpdateBlackBearTests(unittest.TestCase):
             {"title": "老节目甲", "link": "https://www.ximalaya.com/sound/1", "y": 2020, "m": 1, "d": 1},
             {"title": "老节目乙", "link": "https://www.ximalaya.com/sound/2", "y": 2019, "m": 1, "d": 1},
         ])
+        nxt = self.site().count + 1
         self.run_sync(payload, self.official_probe())
-        self.assertEqual(self.site().count, 198)
+        self.assertEqual(self.site().count, nxt)
         self.assertNotIn(">3 期<", (self.root / "index.html").read_text(encoding="utf-8"))
 
     def test_trailer_and_same_day_retitle_do_not_bump(self) -> None:
@@ -306,36 +320,45 @@ class UpdateBlackBearTests(unittest.TestCase):
         ])
         result = self.run_sync(trailer, self.official_probe())
         self.assertEqual(result.status, "NO_CHANGE")
+        latest = self.site().latest_date
         retitle = rss_xml([
-            new_item(y=2026, m=12, d=6, title="同一天改了标题"),
+            new_item(y=latest.year, m=latest.month, d=latest.day, title="同一天改了标题"),
         ])
         result = self.run_sync(retitle, self.official_probe())
         self.assertEqual(result.status, "NO_CHANGE")
         self.assertEqual(snapshot(self.root), before)
 
     def test_two_new_episodes_land_newest_first(self) -> None:
+        base = self.site().count
+        first = base + 1
+        second_n = base + 2
         second = new_item(title="第二集测试标题", d=27, link="https://www.ximalaya.com/sound/999000222")
 
         def probe(url: str):
-            if url == "https://blackbearpodcast.com/ep/198/":
-                return 200, official_body(NEW_TITLE, 198), url
-            if url == "https://blackbearpodcast.com/ep/199/":
-                return 200, official_body(second["title"], 199), url
+            if url == f"https://blackbearpodcast.com/ep/{first}/":
+                return 200, official_body(NEW_TITLE, first), url
+            if url == f"https://blackbearpodcast.com/ep/{second_n}/":
+                return 200, official_body(second["title"], second_n), url
             return 404, "no", url
 
         result = self.run_sync(rss_xml([second, new_item(), current_item(self.root)]), probe)
         self.assertEqual(result.status, "UPDATED")
-        self.assertEqual(self.site().count, 199)
+        self.assertEqual(self.site().count, second_n)
         self.assertEqual(self.site().latest_title, second["title"])
         blackbear = (self.root / "p/blackbear/index.html").read_text(encoding="utf-8")
-        self.assertIn("第 198 期", blackbear)
-        self.assertIn("第 199 期。</b>最新一期", blackbear)
-        self.assertNotIn("第 198 期。</b>最新一期", blackbear)
+        self.assertIn(f"第 {first} 期", blackbear)
+        self.assertIn(f"第 {second_n} 期。</b>最新一期", blackbear)
+        self.assertNotIn(f"第 {first} 期。</b>最新一期", blackbear)
 
     def test_broken_count_markup_does_not_write(self) -> None:
         path = self.root / "index.html"
+        count = self.site().count
         path.write_text(
-            path.read_text(encoding="utf-8").replace("播客本体 · 197 期 · 双周更", "播客本体 · 197 期 · 每周", 1),
+            path.read_text(encoding="utf-8").replace(
+                f"播客本体 · {count} 期 · 双周更",
+                f"播客本体 · {count} 期 · 每周",
+                1,
+            ),
             encoding="utf-8",
         )
         before = snapshot(self.root)
@@ -343,7 +366,10 @@ class UpdateBlackBearTests(unittest.TestCase):
             self.run_sync(rss_xml([new_item()]), self.official_probe())
         self.assertEqual(snapshot(self.root), before)
 
-    def official_probe(self, number: int = 198):
+    def official_probe(self, number: int | None = None):
+        if number is None:
+            number = sync.read_site(sync.load_tree(self.root)).count + 1
+
         def probe(url: str):
             if url == f"https://blackbearpodcast.com/ep/{number}/":
                 return 200, official_body(NEW_TITLE, number), url
