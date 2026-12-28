@@ -19,7 +19,7 @@ On `/` and `/en/`, and on `/p/blackbear/` and `/en/p/blackbear/`:
 
 On every page, the footer 最近更新 / Last updated date. In `sitemap-0.xml` and `sitemap-index.xml`, every `lastmod`. One new line at the top of `CHANGELOG.md`.
 
-Other project pages keep their copy. 鹭誌 stays 即将创刊 / Coming soon. 新马探校 stays 连载中 · 1/10, LIS, 2026-08-07, and the EP195 prequel. Footer dates on those pages do move, because they share the site footer.
+Other project pages keep their copy. 鹭誌 stays 2027年1月1日创刊 / Launching 1 January 2027. 新马探校 stays 连载中 · 1/10, LIS, 2026-08-07, and the EP195 prequel. Footer dates on those pages do move, because they share the site footer.
 
 ## What it never changes
 

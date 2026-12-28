@@ -23,7 +23,7 @@ usable, the run writes nothing and waits for the next schedule.
 Never edited, even on a real bump:
 - transcript claims 「前 195 期全文转写」, "First 195 episodes transcribed",
   and "first 195 episodes transcribed and searchable"
-- 鹭誌 / New Amoyer (即将创刊 / Coming soon)
+- 鹭誌 / New Amoyer (2027年1月1日创刊 / Launching 1 January 2027)
 - 新马探校 (连载中 · 1/10, LIS / 2026-08-07, EP195 prequel)
 - the decorative SVG wave path that contains T196 22
 
@@ -61,8 +61,8 @@ PROTECTED = (
     "First 195 episodes transcribed",
     "first 195 episodes transcribed and searchable",
     "T196 22",
-    "即将创刊",
-    "Coming soon",
+    "2027年1月1日创刊",
+    "Launching 1 January 2027",
     "连载中 · 1/10",
     "Ongoing · 1/10",
     "2026-08-07",
